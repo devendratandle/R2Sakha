@@ -20,7 +20,9 @@ fn session() -> Option<Engine> {
         eprintln!("skipped: set {R2_PATH_VAR} to an r2 with --ide");
         return None;
     };
-    let (mut e, _) = Engine::connect(&p, &std::env::temp_dir()).unwrap();
+    let (mut e, hello) = Engine::connect(&p, &std::env::temp_dir()).unwrap();
+    // the analyses write for this R2, as the app does
+    sakha_core::analysis::set_r2_version(&hello.r2_version);
     assert_eq!(e.call("eval", json!({"code": DATA}), Duration::from_secs(20)).unwrap()["error"], json!(false));
     Some(e)
 }
@@ -259,15 +261,15 @@ fn the_datasets_on_the_menu_match_gnu_r() {
     assert_eq!(ask(&mut e, "if (is.data.frame(pi)) dim(pi) else 0"), vec![0.0]);
 }
 
-/// What R2 0.4.1 (2026-11-11) put right, which Ardon Studio now relies on,
-/// and the one gap left. When the gap's line fails R2 has changed: Sakha's
-/// chi-square can use `table()` instead of writing the matrix out.
+/// What R2 put right, which Ardon Studio now relies on.
 #[test]
 fn r2_matches_gnu_r_where_sakha_once_worked_around_it() {
     let Some(mut e) = session() else { return };
-    // GNU R: p = 0.0497870683678639 from the 2 x 3 table. R2 now builds the
-    // two-way table, but still tests it as one row of six counts (df = 5).
-    close(ask(&mut e, "chisq.test(table(d$grp, d$three))$p.value")[0], 0.34710506828171533);
+    // GNU R: p = 0.0497870683678639 from the 2 x 3 table. From R2 0.4.2,
+    // R2's too, and Sakha writes `table(a, b)`; before, R2 tested it as one
+    // row of six counts (p = 0.347), and Sakha wrote the matrix out.
+    let p = ask(&mut e, "chisq.test(table(d$grp, d$three))$p.value")[0];
+    close(p, if sakha_core::analysis::writes_two_way_table() { 0.0497870683678639 } else { 0.34710506828171533 });
     // GNU R: p = 1 (exact), and now R2's too.
     close(ask(&mut e, r#"wilcox.test(d$score[d$grp == "a"], d$score[d$grp == "b"])$p.value"#)[0], 1.0);
     // save() and load() keep every column, the factor as a factor.

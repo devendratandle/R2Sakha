@@ -6,10 +6,13 @@
 //! Only analyses whose R2 numbers were checked against GNU R are on the menu
 //! (tests/real_r2.rs). Two are shaped by that check:
 //!
-//! * Chi-square builds its table with `matrix()` and `sum()`, because
-//!   `table(a, b)` currently keeps only `a` in R2.
-//! * Mann-Whitney is left out: `wilcox.test` currently gives a different
-//!   p-value from GNU R.
+//! * Chi-square writes `chisq.test(table(a, b))` as R does. An R2 before
+//!   0.4.2 tested that table as one row of counts, so there it builds the
+//!   table with `matrix()` and `sum()` ([`set_r2_version`]).
+//! * Mann-Whitney is left out: `wilcox.test` gave a different p-value from
+//!   GNU R when it was checked.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::profile::{col_ref, fmt_digits, name_ref, ColumnProfile, Kind};
 
@@ -256,9 +259,26 @@ fn density_code(col: &str, name: &str) -> Vec<String> {
     ]
 }
 
-/// `chisq.test` on a contingency table written out as a matrix.
+/// R2 tests `table(a, b)` as a two-way table (0.4.2 on). Set from `hello`.
+static TWO_WAY_TABLE: AtomicBool = AtomicBool::new(true);
+
+/// Tell the analyses which R2 they write for: before 0.4.2, `chisq.test`
+/// treated `table(a, b)` as one row of counts, so Chi-square writes the
+/// table out as a matrix there.
+pub fn set_r2_version(version: &str) {
+    let mut part = version.split('.').map(|p| p.trim().parse::<u32>().unwrap_or(0));
+    let v = (part.next().unwrap_or(0), part.next().unwrap_or(0), part.next().unwrap_or(0));
+    TWO_WAY_TABLE.store(v >= (0, 4, 2), Ordering::Relaxed);
+}
+
+/// Whether Chi-square writes `table(a, b)` (R2 0.4.2 on).
+pub fn writes_two_way_table() -> bool { TWO_WAY_TABLE.load(Ordering::Relaxed) }
+
+/// `chisq.test` on the two variables' table, as R writes it; on an R2
+/// before 0.4.2, on the table written out as a matrix.
 pub(crate) fn chisq_call(df: &str, a: &ColumnProfile, b: &ColumnProfile) -> String {
     let (ca, cb) = (col_ref(df, &a.name), col_ref(df, &b.name));
+    if TWO_WAY_TABLE.load(Ordering::Relaxed) { return format!("chisq.test(table({ca}, {cb}))"); }
     let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let mut cells = Vec::new();
     for lb in &b.levels {

@@ -53,10 +53,11 @@ export it as `.r2`, or open it in Pro. `Run in Pro` sends the code on
 screen to the Console.
 
 Sakha's numbers are checked against GNU R 4.5.3 (`crates/sakha-core/tests/real_r2.rs`).
-Two R2 gaps found that way shape the menu, and a test fails when R2 changes them:
+What that check found shapes the menu:
 
-- `table(a, b)` keeps only `a`, so Chi-square builds its table with `matrix()`.
-- `wilcox.test` differs from GNU R, so Mann-Whitney is not on the menu yet.
+- Chi-square writes `chisq.test(table(a, b))`, as in R. R2 before 0.4.2 tested that
+  table as one row of counts, so with an older `r2` Sakha writes the table out with `matrix()`.
+- `wilcox.test` differed from GNU R, so Mann-Whitney is not on the menu yet.
 
 ## Saving your work
 

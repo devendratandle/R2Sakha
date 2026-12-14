@@ -118,6 +118,7 @@ impl Gui {
                     env!("CARGO_PKG_VERSION")));
                 self.buffer.push_banner("");
                 if let Some((main, more)) = &hello.prompts { self.buffer.set_prompts(main, more); }
+                sakha_core::analysis::set_r2_version(&hello.r2_version);
                 self.session.version = hello.r2_version;
                 self.session.engine = Some(engine);
                 self.refresh_session_panes();

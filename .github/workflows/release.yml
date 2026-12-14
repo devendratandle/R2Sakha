@@ -38,7 +38,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  R2_TAG: v0.4.1
+  R2_TAG: v0.4.2
   R2_RELEASES: https://github.com/devendratandle/Ardon-R2/releases/download
 
 jobs:
