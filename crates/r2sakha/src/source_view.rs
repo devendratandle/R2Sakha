@@ -8,12 +8,12 @@
 //! there, so the transcript shows it and `+` continuations work unchanged.
 
 use r2_editor::complete;
-use r2_editor::highlight::{highlight_line, line_states, Kind};
+use r2_editor::highlight::{highlight_line, line_states, Kind, LineState};
 use r2_editor::{Editor, Pos};
 use r2_ui::{Color, Frame, FrameCtx, InputEvent, KeyCode, MouseButton, Rect, Renderer, Theme};
 
 use crate::ui::{button_left_of, inside, mix, tabs};
-use crate::suggest_view::{Suggestions, Used};
+use crate::suggest_view::{paint_hint, Hint, Suggestions, Used};
 use crate::Gui;
 
 pub(crate) struct ScriptTab {
@@ -148,6 +148,18 @@ impl ScriptTab {
             s.close_armed = false;
             s.follow_cursor(rows, cols);
         }
+    }
+
+    /// The code up to the caret, from a few lines above it (a call's
+    /// arguments may span lines), and the state its first line starts in.
+    pub(crate) fn before_caret(&self) -> (String, LineState) {
+        const LOOK_BACK: usize = 12;
+        let lines = self.ed.buffer().lines();
+        let c = self.ed.cursor;
+        let first = c.line.saturating_sub(LOOK_BACK);
+        let mut text: Vec<String> = lines[first..c.line].to_vec();
+        text.push(lines[c.line].chars().take(c.col).collect());
+        (text.join("\n"), line_states(lines).get(first).copied().unwrap_or_default())
     }
 
     pub(crate) fn new(ed: Editor) -> ScriptTab {
@@ -371,8 +383,10 @@ impl Gui {
         let at = s.ed.cursor;
         let state = line_states(lines).get(at.line).copied().unwrap_or_default();
         let (line, words) = (lines[at.line].clone(), complete::words_in(lines));
+        let (before, from) = s.before_caret();
+        let call = complete::call_at(&before, from);
         let mut sug = std::mem::take(&mut s.sug);
-        self.suggest(&mut sug, &line, at.line, at.col, state, &words);
+        self.suggest(&mut sug, &line, at.line, at.col, state, &words, call.as_ref());
         if let Some(Tab::Script(s)) = self.source.tabs.get_mut(active) { s.sug = sug; }
     }
 
@@ -405,8 +419,15 @@ impl Gui {
         let body = Rect { x: content.x, y: content.y + strip, w: content.w, h: (content.h - strip).max(0.0) };
         let on = (self.frame_counter / 30).is_multiple_of(2);
         let active = self.source.active;
+        // the hint for the call being typed, while the script has the keyboard
+        let typing = self.mdi.z_order().last() == Some(self.source_id);
+        let before = match self.source.tabs.get(active) {
+            Some(Tab::Script(s)) if typing && s.ed.selection().is_none() => Some(s.before_caret()),
+            _ => None,
+        };
+        let hint = before.and_then(|(text, from)| self.call_hint(&text, from));
         match self.source.tabs.get_mut(active) {
-            Some(Tab::Script(s)) => paint_script(s, body, on, frame, renderer, theme),
+            Some(Tab::Script(s)) => paint_script(s, body, on, hint.as_ref(), frame, renderer, theme),
             Some(Tab::Data(uid, _)) => {
                 let uid = *uid;
                 if let Some(v) = self.views.get_mut(&uid) { v.paint(body, frame, renderer, theme); }
@@ -417,7 +438,8 @@ impl Gui {
     }
 }
 
-pub(crate) fn paint_script(p: &mut ScriptTab, body: Rect, caret_on: bool, frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
+pub(crate) fn paint_script(p: &mut ScriptTab, body: Rect, caret_on: bool, hint: Option<&Hint>,
+                           frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
     let (cell_w, line_h) = renderer.cell_metrics(theme.fs());
     let size = theme.fs();
     let bg = theme.window_background;
@@ -493,5 +515,11 @@ pub(crate) fn paint_script(p: &mut ScriptTab, body: Rect, caret_on: bool, frame:
         let word_x = text.x + q.ctx.start.saturating_sub(p.left) as f32 * cell_w;
         let line_y = text.y + q.line.saturating_sub(p.top) as f32 * line_h;
         p.sug.paint(word_x, line_y, body, frame, renderer, theme);
+    }
+    // the call's hint, on the other side of the line from the list
+    if let Some(h) = hint {
+        let x = text.x + c.col.saturating_sub(p.left + 4) as f32 * cell_w;
+        let line_y = text.y + c.line.saturating_sub(p.top) as f32 * line_h;
+        paint_hint(h, x, line_y, body, &p.sug, frame, renderer, theme);
     }
 }

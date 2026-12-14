@@ -29,8 +29,11 @@ time, so large frames open at once.
 letters a list offers the session's variables and data frames, R's keywords and
 names already written; after `df$` it offers `df`'s columns, asked of R2.
 Up and Down choose, Tab or Enter puts it in, Esc closes the list, and Ctrl+Space
-opens it at any time. R2's own functions are not offered yet: R2 cannot list
-them (docs/R2_REQUESTS.md, item 26).
+opens it at any time. Inside a call such as `t.test(`, a hint shows what the
+function takes, with the argument being typed marked and what the function does,
+as R2's `args()` gives them; the list then offers its argument names (`paired = `).
+R2's own functions are not offered by name yet: R2 cannot list them
+(docs/R2_REQUESTS.md, item 26).
 
 ## Sakha
 

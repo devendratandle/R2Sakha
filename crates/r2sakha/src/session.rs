@@ -35,6 +35,8 @@ pub(crate) enum Req {
     DatasetList,
     /// `names(df)`, to suggest its columns after `df$`.
     Columns { df: String },
+    /// `args(name)`, for the hint while typing its arguments.
+    Args { name: String },
     /// One dataset's size, for that list.
     DatasetSize { name: String, title: String },
     /// The whole plot was written to a file; `rid` is the result that drew it.
@@ -231,6 +233,7 @@ impl Gui {
             Req::PlotFile { rid } => self.whole_plot_reply(rid),
             Req::DatasetList => {}
             Req::Columns { df } => self.columns_reply(df, body),
+            Req::Args { name } => self.args_reply(name, body),
             Req::DatasetSize { name, title } => self.dataset_size_reply(&name, &title, body),
         }
     }

@@ -419,7 +419,7 @@ impl Gui {
         if let Some(s) = &mut g.script {
             let body = Rect { x: panel.x, y: panel.y, w: panel.w, h: (panel.h - foot - lh - 14.0).max(0.0) };
             g.hits.script = Some(body);
-            paint_script(s, body, g.focused && g.field.is_none(), frame, renderer, theme);
+            paint_script(s, body, g.focused && g.field.is_none(), None, frame, renderer, theme);
             let run = Rect { x: panel.x + 6.0, y: body.y + body.h + 6.0, w: 26.0 * cw, h: lh + 6.0 };
             button(frame, renderer, theme, run, "Run (Ctrl+Enter)", true);
             g.hits.buttons.push((run, Cmd::Run));

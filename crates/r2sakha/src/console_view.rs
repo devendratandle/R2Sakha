@@ -11,7 +11,7 @@ use r2_ui::{auto_scroll_offset, Cell, Frame, FrameCtx, InputEvent, InputField,
             Rect, Renderer, Theme, SCROLLBAR_THICKNESS};
 
 use crate::console::SubmitAction;
-use crate::suggest_view::Used;
+use crate::suggest_view::{paint_hint, Used};
 use crate::support::{console_wrap_width, rows_from_buffer, wrap_rows};
 use crate::Gui;
 
@@ -191,6 +191,18 @@ impl Gui {
             let word_x = grid_rect.x + col.saturating_sub(scroll_x) as f32 * cell_w;
             let line_y = grid_rect.y + row.saturating_sub(scroll) as f32 * line_h;
             self.console_suggest.paint(word_x, line_y, content, frame, renderer, theme);
+        }
+        // the hint for the call being typed, while the Console has the keyboard
+        if self.mdi.z_order().last() != Some(self.source_id) {
+            let before = self.input.current[..self.input.cursor].to_string();
+            if let Some(h) = self.call_hint(&before, Default::default()) {
+                let full = self.input.prompt.chars().count() + 1 + caret;
+                let (row, col) = if wrap > 0 { (prompt_base + full / wrap, full % wrap) } else { (prompt_base, full) };
+                let col = col.saturating_sub(4);
+                let x = grid_rect.x + col.saturating_sub(scroll_x) as f32 * cell_w;
+                let line_y = grid_rect.y + row.saturating_sub(scroll) as f32 * line_h;
+                paint_hint(&h, x, line_y, content, &self.console_suggest, frame, renderer, theme);
+            }
         }
     }
 

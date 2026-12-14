@@ -5,7 +5,7 @@
 //! session's variables, a data frame's columns asked of R2, R's keywords,
 //! names already written), and painting the box under the word.
 
-use r2_editor::complete::{self, Context, Popup};
+use r2_editor::complete::{self, Call, Context, Popup};
 use r2_editor::highlight::LineState;
 use r2_ui::{Frame, InputEvent, KeyCode, MouseButton, Rect, Renderer, Theme};
 
@@ -35,6 +35,19 @@ pub(crate) struct Suggestions {
     /// The data frame whose columns were asked of R2 for the list.
     pub(crate) awaiting: Option<String>,
     rows: Vec<Rect>,
+    /// The box was last painted under its line (so a hint goes above).
+    pub(crate) below: bool,
+    /// Where the box was last painted, for the hint to keep clear of.
+    pub(crate) shown: Option<Rect>,
+}
+
+/// What to show while typing a call's arguments.
+pub(crate) struct Hint {
+    pub(crate) name: String,
+    pub(crate) args: Vec<String>,
+    pub(crate) about: String,
+    /// The argument being typed: its place in `args`.
+    pub(crate) at: Option<usize>,
 }
 
 /// What one event did to the list.
@@ -106,6 +119,7 @@ impl Suggestions {
     /// is `line_y` (above it when `area` has no room below).
     pub(crate) fn paint(&mut self, word_x: f32, line_y: f32, area: Rect, frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
         self.rows.clear();
+        self.shown = None;
         let Some(q) = &self.popup else { return };
         let (cell_w, line_h) = renderer.cell_metrics(theme.fs());
         let size = theme.fs();
@@ -118,7 +132,9 @@ impl Suggestions {
         let h = shown as f32 * row_h + 4.0;
         let x = word_x.min(area.x + area.w - w - 4.0).max(area.x + 4.0);
         let below = line_y + line_h;
-        let y = if below + h <= area.y + area.h || line_y - h < area.y { below } else { line_y - h };
+        self.below = below + h <= area.y + area.h || line_y - h < area.y;
+        let y = if self.below { below } else { line_y - h };
+        self.shown = Some(Rect { x, y, w, h });
         frame.paint_rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, mix(bg, fg, 0.35));
         frame.paint_rect(x, y, w, h, mix(bg, fg, 0.10));
         let clip = x + w - cell_w / 2.0;
@@ -146,7 +162,10 @@ impl Gui {
     /// pane), when typing asked for one. `words`: names already written there.
     /// After `df$` with `df`'s columns not yet known, R2 is asked for them
     /// and the list waits for the reply.
-    pub(crate) fn suggest(&mut self, sug: &mut Suggestions, text: &str, line: usize, col: usize, state: LineState, words: &[String]) {
+    /// `call`: the call the caret is in, whose argument names come first.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn suggest(&mut self, sug: &mut Suggestions, text: &str, line: usize, col: usize, state: LineState, words: &[String],
+                          call: Option<&Call>) {
         let mode = std::mem::take(&mut sug.want);
         if mode == Suggest::Nothing { return; }
         let Some(ctx) = complete::context(text, col, state) else { sug.popup = None; return };
@@ -171,7 +190,12 @@ impl Gui {
                     let kind = if r.is_data_frame() { "data" } else if r.group.to_lowercase().contains("function") { "function" } else { "variable" };
                     (r.name.as_str(), kind)
                 });
-                let names: Vec<(&str, &'static str)> = vars
+                // inside a call, its argument names first, as `na.rm = `
+                let args: Vec<String> = call.and_then(|c| self.signatures.get(&c.name)).and_then(|s| s.as_ref())
+                    .map(|(a, _)| a.iter().map(|a| complete::arg_name(a)).filter(|n| *n != "...").map(|n| format!("{n} = ")).collect())
+                    .unwrap_or_default();
+                let names: Vec<(&str, &'static str)> = args.iter().map(|a| (a.as_str(), "argument"))
+                    .chain(vars)
                     .chain(complete::keywords().map(|k| (k, "keyword")))
                     .chain(words.map(|w| (w.as_str(), "in script")))
                     .collect();
@@ -202,11 +226,99 @@ impl Gui {
     pub(crate) fn console_suggestions(&mut self) {
         if self.console_suggest.want == Suggest::Nothing { return; }
         let line = self.input.current.clone();
-        let col = line[..self.input.cursor.min(line.len())].chars().count();
+        let before = &line[..self.input.cursor.min(line.len())];
+        let col = before.chars().count();
+        let call = complete::call_at(before, LineState::default());
         let words = complete::words_in(self.buffer.history());
         let mut sug = std::mem::take(&mut self.console_suggest);
-        self.suggest(&mut sug, &line, 0, col, LineState::default(), &words);
+        self.suggest(&mut sug, &line, 0, col, LineState::default(), &words, call.as_ref());
         self.console_suggest = sug;
+    }
+
+    /// The hint for the call open before the caret (`before`, the code up to
+    /// it), once R2 has said what the function takes. The first time a
+    /// function is met, R2 is asked with `args()`.
+    pub(crate) fn call_hint(&mut self, before: &str, state: LineState) -> Option<Hint> {
+        let call = complete::call_at(before, state)?;
+        match self.signatures.get(&call.name) {
+            Some(Some((args, about))) => {
+                let at = complete::arg_at(before, &call, args);
+                Some(Hint { name: call.name, args: args.clone(), about: about.clone(), at })
+            }
+            Some(None) => None,
+            None => {
+                self.signatures.insert(call.name.clone(), None);
+                self.session.value(&format!("args({})", call.name), Req::Args { name: call.name });
+                None
+            }
+        }
+    }
+
+    /// `args(name)` came back: keep what the function takes (nothing, for
+    /// what is not a function).
+    pub(crate) fn args_reply(&mut self, name: String, body: &sakha_engine::Value) {
+        let parsed = body["value"]["text"].as_str().and_then(complete::parse_args);
+        self.signatures.insert(name, parsed);
+        // argument names may now go on an open list
+        if let Some(crate::source_view::Tab::Script(s)) = self.source.tabs.get_mut(self.source.active) {
+            if s.sug.popup.is_some() { s.sug.want = Suggest::Update; }
+        }
+        if self.console_suggest.popup.is_some() { self.console_suggest.want = Suggest::Update; }
+        self.script_suggestions();
+        self.console_suggestions();
+    }
+}
+
+/// The hint, a line or two beside the line whose top is `line_y`: the call
+/// with the argument being typed marked, and what the function does. Above
+/// the line, unless the list of suggestions is there or there is no room;
+/// never over the list.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_hint(hint: &Hint, x: f32, line_y: f32, area: Rect, list: &Suggestions, frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
+    let above = list.shown.is_none() || list.below;
+    let (cell_w, line_h) = renderer.cell_metrics(theme.fs());
+    let size = theme.fs();
+    let (bg, fg) = (theme.window_background, theme.console_output);
+    // the call as pieces, the marked one in its own colour
+    let mut pieces: Vec<(String, bool)> = vec![(format!("{}(", hint.name), false)];
+    for (i, a) in hint.args.iter().enumerate() {
+        if i > 0 { pieces.push((", ".into(), false)); }
+        pieces.push((a.replace("<default>", "…"), hint.at == Some(i)));
+    }
+    pieces.push((")".into(), false));
+    let call_w = pieces.iter().map(|(p, _)| p.chars().count()).sum::<usize>();
+    let lines = if hint.about.is_empty() { 1 } else { 2 };
+    let max_cols = ((area.w - 16.0) / cell_w).floor().max(10.0) as usize;
+    let cols = call_w.max(hint.about.chars().count()).min(max_cols) + 2;
+    let (w, h) = (cols as f32 * cell_w, lines as f32 * line_h + 6.0);
+    let x = x.min(area.x + area.w - w - 4.0).max(area.x + 4.0);
+    let up = line_y - h - 2.0;
+    let down = line_y + line_h + 2.0;
+    let mut y = if (above && up >= area.y) || down + h > area.y + area.h { up } else { down };
+    // the same side as the list: beyond it
+    if let Some(l) = list.shown {
+        if y < l.y + l.h + 2.0 && y + h > l.y - 2.0 { y = if y >= line_y { l.y + l.h + 3.0 } else { l.y - h - 3.0 }; }
+    }
+    frame.paint_rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, mix(bg, fg, 0.30));
+    frame.paint_rect(x, y, w, h, mix(bg, fg, 0.06));
+    let clip = x + w - cell_w / 2.0;
+    let base = y + 3.0 + line_h * 0.8;
+    let mut col = 1usize;
+    for (p, marked) in &pieces {
+        if *marked {
+            let pw = p.chars().count() as f32 * cell_w;
+            frame.paint_rect(x + col as f32 * cell_w, y + 3.0, pw.min((clip - x - col as f32 * cell_w).max(0.0)), line_h, theme.console_selection_bg);
+        }
+        let colour = if *marked { theme.console_selection_fg } else { theme.console_input };
+        for ch in p.chars() {
+            frame.paint_glyph_clipped(renderer, x + col as f32 * cell_w, base, ch, size, colour, clip);
+            col += 1;
+        }
+    }
+    if lines == 2 {
+        for (j, ch) in hint.about.chars().enumerate() {
+            frame.paint_glyph_clipped(renderer, x + (j + 1) as f32 * cell_w, base + line_h, ch, size, mix(fg, bg, 0.4), clip);
+        }
     }
 }
 

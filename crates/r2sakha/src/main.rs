@@ -108,6 +108,10 @@ struct Gui {
     /// Each data frame's column names, for suggesting them after `df$`;
     /// forgotten whenever the Environment changes.
     columns: HashMap<String, Vec<String>>,
+    /// What `args()` gave for each function asked about: its arguments and
+    /// what it does; `None` while asked, or for what is not a function.
+    /// Forgotten, as `columns`, whenever the Environment changes.
+    signatures: HashMap<String, Option<(Vec<String>, String)>>,
     /// Code suggestions at the Console prompt.
     console_suggest: suggest_view::Suggestions,
     plots: plots_view::PlotsPane,
@@ -196,6 +200,7 @@ impl Gui {
             source: Default::default(),
             env: Default::default(),
             columns: HashMap::new(),
+            signatures: HashMap::new(),
             console_suggest: Default::default(),
             plots: Default::default(),
             files: Default::default(),
