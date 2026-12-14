@@ -254,6 +254,9 @@ fn the_datasets_on_the_menu_match_gnu_r() {
     assert_eq!(ask(&mut e, "dim(mtcars)"), vec![32.0, 11.0]);
     close(ask(&mut e, "mean(mtcars$mpg)")[0], 20.090625);
     close(ask(&mut e, "sd(mtcars$wt)")[0], 0.978457442989697);
+    // how the list tells a data frame from R2's other datasets, and gets its size
+    assert_eq!(ask(&mut e, "if (is.data.frame(iris)) dim(iris) else 0"), vec![150.0, 5.0]);
+    assert_eq!(ask(&mut e, "if (is.data.frame(pi)) dim(pi) else 0"), vec![0.0]);
 }
 
 /// What R2 0.4.1 (2026-11-11) put right, which Ardon Studio now relies on,

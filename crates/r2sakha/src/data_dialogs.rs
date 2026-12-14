@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use r2_ui::{Frame, InputEvent, KeyCode, MouseButton, Rect, Renderer, Theme};
 use sakha_core::document::r_path;
-use sakha_core::import::{clean_name, dataset_names, guess_separator, import_line, parquet_line, rename_code,
-                         rename_problem, to_category_code, to_number_code, Sep, DATASETS_HELD_BACK};
+use sakha_core::import::{clean_name, dataset_is_short, datasets_listed, guess_separator, import_line, parquet_line, rename_code,
+                         rename_problem, to_category_code, to_number_code, Sep};
 use sakha_core::profile::Kind;
 use sakha_engine::Value;
 
@@ -179,23 +179,23 @@ impl Gui {
         self.session.send("eval", sakha_engine::json!({ "code": "data()" }), Req::DatasetList);
     }
 
-    /// What `data()` printed: the list, then each one's size.
+    /// What `data()` printed (R2 sends it a line at a time): ask each one's size.
+    /// Only data frames go on the list, once R2 has said how large they are;
+    /// R2's time series, matrices and vectors are not for Sakha's menus.
     pub(crate) fn dataset_list_text(&mut self, printed: &str) {
-        let names: Vec<String> = dataset_names(printed).into_iter()
-            .filter(|n| !DATASETS_HELD_BACK.contains(&n.as_str())).collect();
-        if let Some(d) = self.list_dialog.as_mut() {
-            d.items = names.iter().map(|n| (n.clone(), String::new(), format!("data.builtin:{n}"))).collect();
+        for (name, title) in datasets_listed(printed) {
+            let code = format!("if (is.data.frame({name})) dim({name}) else 0");
+            self.session.value(&code, Req::DatasetSize { name, title });
         }
-        for n in names { self.session.value(&format!("dim({n})"), Req::DatasetSize { name: n.clone() }); }
     }
 
-    pub(crate) fn dataset_size_reply(&mut self, name: &str, body: &Value) {
+    pub(crate) fn dataset_size_reply(&mut self, name: &str, title: &str, body: &Value) {
         let dims = sakha_core::profile::reals(&body["value"]);
-        if let (Some(d), [rows, cols, ..]) = (self.list_dialog.as_mut(), dims.as_slice()) {
-            if let Some(item) = d.items.iter_mut().find(|i| i.0 == name) {
-                item.1 = format!("{} rows, {} variables", *rows as u64, *cols as u64);
-            }
-        }
+        let (Some(d), [rows, cols]) = (self.list_dialog.as_mut().filter(|d| d.title == "R2 datasets"), dims.as_slice()) else { return };
+        let (rows, cols) = (*rows as u64, *cols as u64);
+        if dataset_is_short(name, rows) || d.items.iter().any(|i| i.0 == name) { return; }
+        let detail = if title.is_empty() { format!("{rows} rows, {cols} variables") } else { format!("{rows} × {cols}   {title}") };
+        d.items.push((name.to_string(), detail, format!("data.builtin:{name}")));
     }
 
     /// Open the import dialog on a chosen file, guessing how it is laid out.

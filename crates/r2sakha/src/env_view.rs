@@ -44,6 +44,7 @@ enum Click { None, View(String), ToConsole(String) }
 impl Gui {
     pub(crate) fn env_reply(&mut self, body: &Value) {
         let field = |r: &Value, k: &str| r[k].as_str().unwrap_or("").to_string();
+        self.columns.clear();
         self.env.rows = body["rows"].as_array().map(|a| a.iter().map(|r| EnvRow {
             name: field(r, "name"), group: field(r, "group"), summary: field(r, "summary"),
             viewable: r["viewable"].as_bool().unwrap_or(false),

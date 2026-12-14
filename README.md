@@ -25,6 +25,13 @@ share one session, so data loaded in one is there in the other.
 The dividers between panes drag. `View(x)` opens the data viewer, one page at a
 time, so large frames open at once.
 
+**Suggestions while typing**, in a script and at the Console prompt: after two
+letters a list offers the session's variables and data frames, R's keywords and
+names already written; after `df$` it offers `df`'s columns, asked of R2.
+Up and Down choose, Tab or Enter puts it in, Esc closes the list, and Ctrl+Space
+opens it at any time. R2's own functions are not offered yet: R2 cannot list
+them (docs/R2_REQUESTS.md, item 26).
+
 ## Sakha
 
 - **Overview**: every variable as a card with a small chart, in R2's numbers.
@@ -88,7 +95,7 @@ Laid out on the lines of Rcmdr's, in both faces. It offers only what R2 honours.
 | Import text file | shows the file's first lines; asks the dataset's name, whether the first line holds names, and the separator (comma, tab, semicolon, space, guessed from the file) |
 | Import Parquet file | `read.parquet` |
 | Load R2 data file (`.r2s`) | `load()`, with a warning: R2's `save()` and `load()` currently lose factor columns |
-| R2 datasets | one searchable list, asked of R2 itself, for however many there are. `airquality` waits until R2's matches R's (30 rows against 153) |
+| R2 datasets | one searchable list, asked of R2 itself (`data()`), for however many there are: each data frame with its size and title. R2's time series, matrices and vectors are left out. Works with R2's older one-line `data()` too |
 | Select dataset | the data frames in the session, wherever they were loaded |
 | Variable names and types (Sakha) | rename a column; number or category. Values are never edited here |
 

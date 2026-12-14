@@ -18,10 +18,10 @@ pub struct Span { pub start: usize, pub end: usize, pub kind: Kind }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LineState { pub open_quote: Option<char> }
 
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "if", "else", "for", "while", "repeat", "function", "return", "next", "break", "in",
 ];
-const CONSTANTS: &[&str] = &[
+pub(crate) const CONSTANTS: &[&str] = &[
     "TRUE", "FALSE", "T", "F", "NULL", "NA", "NaN", "Inf",
     "NA_integer_", "NA_real_", "NA_character_",
 ];

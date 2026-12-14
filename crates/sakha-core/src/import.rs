@@ -79,15 +79,26 @@ pub fn rename_problem(new: &str, existing: &[&str]) -> Option<String> {
     None
 }
 
-/// The names in the text `data()` prints: "Available datasets: iris, mtcars".
-pub fn dataset_names(printed: &str) -> Vec<String> {
-    printed.split_once(':').map(|(_, list)| list).unwrap_or("").split(',')
-        .map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+/// The datasets in the text `data()` prints, each with its title. R2 prints
+/// them as R does, a heading and then one per line:
+/// `CO2                     Carbon Dioxide Uptake in Grass Plants`.
+/// An older R2 printed one line with no titles: "Available datasets: iris, mtcars".
+pub fn datasets_listed(printed: &str) -> Vec<(String, String)> {
+    let mut found = vec![];
+    for line in printed.lines() {
+        if let Some(list) = line.strip_prefix("Available datasets:") {
+            found.extend(list.split(',').map(|s| (s.trim().to_string(), String::new())).filter(|d| !d.0.is_empty()));
+        } else if !line.starts_with(char::is_whitespace) && !line.trim_end().ends_with(':') {
+            let (name, title) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+            if !name.is_empty() { found.push((name.to_string(), title.trim().to_string())); }
+        }
+    }
+    found
 }
 
-/// R2's datasets that do not match R's yet, kept off the list. R2's `airquality`
-/// has 30 rows; R's has 153.
-pub const DATASETS_HELD_BACK: [&str; 1] = ["airquality"];
+/// An older R2's `airquality` held only the first 30 of R's 153 rows: such a
+/// copy is kept off the list.
+pub fn dataset_is_short(name: &str, rows: u64) -> bool { name == "airquality" && rows < 153 }
 
 #[cfg(test)]
 mod tests {
@@ -128,7 +139,15 @@ mod tests {
 
     #[test]
     fn dataset_names_come_from_what_data_prints() {
-        assert_eq!(dataset_names("Available datasets: iris, mtcars, airquality\n"), ["iris", "mtcars", "airquality"]);
-        assert!(dataset_names("nothing here").is_empty());
+        let names = |t: &str| datasets_listed(t).into_iter().map(|d| d.0).collect::<Vec<_>>();
+        assert_eq!(names("Available datasets: iris, mtcars, airquality\n"), ["iris", "mtcars", "airquality"]);
+        // as R prints them: a heading, a blank line, then a name and a title on each line
+        let listed = datasets_listed("Data sets in package 'datasets':\n\nCO2                     Carbon Dioxide Uptake in Grass Plants\nairquality              New York Air Quality Measurements\n");
+        assert_eq!(listed, [("CO2".to_string(), "Carbon Dioxide Uptake in Grass Plants".to_string()),
+                            ("airquality".to_string(), "New York Air Quality Measurements".to_string())]);
+        // R2 sends them a line at a time
+        assert!(datasets_listed("Data sets in package 'datasets':\n").is_empty());
+        assert!(datasets_listed("\n").is_empty());
+        assert!(dataset_is_short("airquality", 30) && !dataset_is_short("airquality", 153) && !dataset_is_short("iris", 30));
     }
 }

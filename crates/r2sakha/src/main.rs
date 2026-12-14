@@ -54,6 +54,7 @@ mod sakha_view;
 mod session;
 mod source_view;
 mod studio_view;
+mod suggest_view;
 mod support;
 mod ui;
 
@@ -104,6 +105,11 @@ struct Gui {
     divider_hover: Option<Divider>,
     source: source_view::SourcePane,
     env: env_view::EnvPane,
+    /// Each data frame's column names, for suggesting them after `df$`;
+    /// forgotten whenever the Environment changes.
+    columns: HashMap<String, Vec<String>>,
+    /// Code suggestions at the Console prompt.
+    console_suggest: suggest_view::Suggestions,
     plots: plots_view::PlotsPane,
     files: plots_view::FilesTab,
     /// Open data grids, by id (Source tabs and Sakha's Data tab).
@@ -189,6 +195,8 @@ impl Gui {
             divider_hover: None,
             source: Default::default(),
             env: Default::default(),
+            columns: HashMap::new(),
+            console_suggest: Default::default(),
             plots: Default::default(),
             files: Default::default(),
             views: HashMap::new(),

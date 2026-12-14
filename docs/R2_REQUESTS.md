@@ -62,6 +62,16 @@ R2 0.4.1 (commit `1356074` on R2's `main`) has items 1–21, except as noted her
 24. **`replace()` is missing** (`object 'replace' not found`).
 25. **`cut()` labels say `-inf` and `inf`**: `(-inf,1.5]`. GNU R writes `(-Inf,1.5]`.
 
+## For code suggestions while typing, 2026-12-14
+
+Pro and the Console now suggest names as you type: the session's variables, a data frame's columns after `df$` (from `names(df)`), R's keywords and names already written. What they cannot suggest is R2's own functions, because R2 cannot list them: `builtins()`, `ls(baseenv())` and `apropos()` are all missing.
+
+26. **A `complete` request**, listed as `"complete"` in `hello`'s `features`:
+    `{"id":7,"op":"complete","prefix":"me"}` →
+    `{"id":7,"ok":true,"items":[{"name":"mean","kind":"function","args":"x, trim = 0, na.rm = FALSE, ..."},{"name":"median","kind":"function","args":"x, na.rm = FALSE, ..."}]}`.
+    Every name R2 can see that starts with `prefix` (case as typed), base functions and datasets included, with `kind` (`function`, `data`, `variable`) and, for a function, its arguments as `args()` would show them. It must answer at once, even with 1,000+ builtins, and while code is running if that is possible (as `interrupt` is). Ardon Studio asks only when R2 lists the feature, and otherwise keeps its own list.
+27. **`args()` for builtins** gives `function(x, na.rm = FALSE)` but `names(formals(t.test))` is `NULL`. Argument hints after `fn(` need the argument names: `formals()` of a builtin, as in R, would do.
+
 ## Checks
 
 For each item:

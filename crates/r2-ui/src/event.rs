@@ -24,6 +24,8 @@ pub enum MouseButton { Left, Right, Middle }
 pub enum KeyCode {
     Enter, Backspace, Delete, Tab, Escape,
     Left, Right, Up, Down, Home, End, PageUp, PageDown,
+    /// The space bar as a key, for Ctrl+Space (a plain space also arrives as a Char).
+    Space,
     /// Letter keys we care about for hotkeys (A, C, V, X). Other
     /// letters arrive as printable Chars.
     KeyA, KeyC, KeyV, KeyX,
@@ -287,6 +289,7 @@ pub fn from_winit(
                 Key::Named(NamedKey::End)        => Some(KeyCode::End),
                 Key::Named(NamedKey::PageUp)     => Some(KeyCode::PageUp),
                 Key::Named(NamedKey::PageDown)   => Some(KeyCode::PageDown),
+                Key::Named(NamedKey::Space)      => Some(KeyCode::Space),
                 Key::Character(s) => {
                     let c = s.chars().next().unwrap_or(' ').to_ascii_lowercase();
                     match c {

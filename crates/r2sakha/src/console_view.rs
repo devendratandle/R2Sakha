@@ -11,6 +11,7 @@ use r2_ui::{auto_scroll_offset, Cell, Frame, FrameCtx, InputEvent, InputField,
             Rect, Renderer, Theme, SCROLLBAR_THICKNESS};
 
 use crate::console::SubmitAction;
+use crate::suggest_view::Used;
 use crate::support::{console_wrap_width, rows_from_buffer, wrap_rows};
 use crate::Gui;
 
@@ -70,7 +71,22 @@ impl Gui {
     pub(crate) fn console_input(&mut self, ui_events: &[InputEvent], ctx: &mut FrameCtx,
                                 renderer: &mut Renderer, theme: &Theme, ctx_was_open: bool) {
         let topmost = self.mdi.z_order().last();
-        let resp = self.input.handle_events(ui_events, ctx.clipboard);
+        // the list of suggestions takes its keys first
+        let mut events: Vec<InputEvent> = Vec::with_capacity(ui_events.len());
+        for ev in ui_events {
+            match self.console_suggest.input(ev) {
+                Used::No => events.push(*ev),
+                Used::Yes => {}
+                Used::Accept { start, text } => {
+                    let from = self.input.current.char_indices().nth(start).map_or(self.input.current.len(), |(b, _)| b).min(self.input.cursor);
+                    self.input.current.replace_range(from..self.input.cursor, &text);
+                    self.input.cursor = from + text.len();
+                }
+            }
+        }
+        let resp = self.input.handle_events(&events, ctx.clipboard);
+        self.console_suggestions();
+        if resp.submitted.is_some() || !resp.auto_submit_lines.is_empty() { self.console_suggest.close(); }
 
         for line in resp.auto_submit_lines {
             self.submit(line);
@@ -165,6 +181,17 @@ impl Gui {
 
         self.vscroll.paint(frame, vtrack, theme);
         self.hscroll.paint(frame, htrack, theme);
+
+        // the list of suggestions, at the word being typed at the prompt
+        let caret = self.input.current[..self.input.cursor].chars().count();
+        if self.console_suggest.popup.as_ref().is_some_and(|q| q.ctx.start > caret) { self.console_suggest.close(); }
+        if let Some(q) = &self.console_suggest.popup {
+            let col = self.input.prompt.chars().count() + 1 + q.ctx.start;
+            let (row, col) = if wrap > 0 { (prompt_base + col / wrap, col % wrap) } else { (prompt_base, col) };
+            let word_x = grid_rect.x + col.saturating_sub(scroll_x) as f32 * cell_w;
+            let line_y = grid_rect.y + row.saturating_sub(scroll) as f32 * line_h;
+            self.console_suggest.paint(word_x, line_y, content, frame, renderer, theme);
+        }
     }
 
     /// Scroll state from content vs viewport, scrollbar drags, and the

@@ -3,7 +3,7 @@
 //!
 //! When `ARDON_STUDIO_DRIVE` names a file, its lines are taken as commands, one
 //! per frame, and the file is removed: `text ...`, `enter`, `ctrlenter`,
-//! `ctrlshiftenter`, `esc`, `backspace`, `click X Y`, `wheel DY`, `ctrls`,
+//! `ctrlshiftenter`, `ctrlspace`, `esc`, `backspace`, `click X Y`, `wheel DY`, `ctrls`,
 //! `move X Y`, `wait N` (frames), and `do ACTION` for a menu action (with a
 //! path, in place of a file dialog). `do sakha.test:ID:A,B+C=TYPED` runs
 //! Sakha's analysis ID with A in its first role, B and C in its second, as
@@ -51,6 +51,8 @@ pub(crate) fn inject(ctx: &mut FrameCtx) {
         "tab" => ev.extend(key(KeyCode::Tab, Mods::default())),
         "delete" => ev.extend(key(KeyCode::Delete, Mods::default())),
         "down" => ev.extend(key(KeyCode::Down, Mods::default())),
+        "up" => ev.extend(key(KeyCode::Up, Mods::default())),
+        "ctrlspace" => ev.extend(key(KeyCode::Space, Mods { ctrl: true, ..Mods::default() })),
         "right" => ev.extend(key(KeyCode::Right, Mods::default())),
         "wheel" => ev.push(InputEvent::Scroll { dy: rest.trim().parse().unwrap_or(0.0) }),
         "move" => {

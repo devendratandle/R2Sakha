@@ -7,9 +7,11 @@
 //! so it is tested here, headless.
 //!
 //! Modules: `buffer` (text and positions), `history` (undo), `highlight`
-//! (syntax colours), `statement` (what Ctrl+Enter runs).
+//! (syntax colours), `statement` (what Ctrl+Enter runs), `complete` (code
+//! suggestions while typing).
 
 pub mod buffer;
+pub mod complete;
 pub mod highlight;
 pub mod history;
 pub mod statement;
@@ -135,6 +137,17 @@ impl Editor {
             }
         }
         self.cursor = self.buf.insert(self.cursor, &ch.to_string());
+    }
+
+    /// A chosen suggestion: the word from column `start` of the caret's line
+    /// up to the caret becomes `text`. One step to undo.
+    pub fn complete_word(&mut self, start: usize, text: &str) {
+        self.record(EditKind::Other);
+        self.anchor = None;
+        let from = Pos::new(self.cursor.line, start.min(self.cursor.col));
+        self.cursor = self.buf.delete(from, self.cursor);
+        self.cursor = self.buf.insert(self.cursor, text);
+        self.history.break_run();
     }
 
     /// Insert text that may span lines (a paste), replacing any selection.
@@ -343,6 +356,20 @@ mod tests {
         assert_eq!(e.text(), "f <- function(x) {\n  ");
         e.redo();
         assert_eq!(e.text(), "f <- function(x) {\n  x + 1");
+    }
+
+    #[test]
+    fn a_chosen_suggestion_replaces_the_word_and_undoes_in_one_step() {
+        let mut e = typed("mean(iris$Sep");
+        e.complete_word(10, "Sepal.Length");
+        assert_eq!(e.text(), "mean(iris$Sepal.Length");
+        assert_eq!(e.cursor, Pos::new(0, 22));
+        e.type_char(')');
+        assert_eq!(e.text(), "mean(iris$Sepal.Length)");
+        e.undo();
+        assert_eq!(e.text(), "mean(iris$Sepal.Length");
+        e.undo();
+        assert_eq!(e.text(), "mean(iris$Sep");
     }
 
     #[test]

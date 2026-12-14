@@ -33,8 +33,10 @@ pub(crate) enum Req {
     GviewPlot { doc: usize, gen: u64 },
     /// `data()`: what it prints is the list of R2's datasets.
     DatasetList,
+    /// `names(df)`, to suggest its columns after `df$`.
+    Columns { df: String },
     /// One dataset's size, for that list.
-    DatasetSize { name: String },
+    DatasetSize { name: String, title: String },
     /// The whole plot was written to a file; `rid` is the result that drew it.
     PlotFile { rid: Option<u64> },
 }
@@ -227,7 +229,8 @@ impl Gui {
             Req::GviewPlot { doc, gen } => self.gview_plot(doc, gen),
             Req::PlotFile { rid } => self.whole_plot_reply(rid),
             Req::DatasetList => {}
-            Req::DatasetSize { name } => self.dataset_size_reply(&name, body),
+            Req::Columns { df } => self.columns_reply(df, body),
+            Req::DatasetSize { name, title } => self.dataset_size_reply(&name, &title, body),
         }
     }
 

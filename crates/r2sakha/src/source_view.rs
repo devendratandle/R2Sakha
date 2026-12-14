@@ -7,11 +7,13 @@
 //! goes to the console line by line through `Gui::submit`, exactly as if typed
 //! there, so the transcript shows it and `+` continuations work unchanged.
 
+use r2_editor::complete;
 use r2_editor::highlight::{highlight_line, line_states, Kind};
 use r2_editor::{Editor, Pos};
 use r2_ui::{Color, Frame, FrameCtx, InputEvent, KeyCode, MouseButton, Rect, Renderer, Theme};
 
 use crate::ui::{button_left_of, inside, mix, tabs};
+use crate::suggest_view::{Suggestions, Used};
 use crate::Gui;
 
 pub(crate) struct ScriptTab {
@@ -25,10 +27,12 @@ pub(crate) struct ScriptTab {
     page: usize,
     /// Closing an unsaved script takes a second click on its ×.
     close_armed: bool,
+    /// Code suggestions while typing.
+    pub(crate) sug: Suggestions,
 }
 
 pub(crate) enum Tab {
-    Script(ScriptTab),
+    Script(Box<ScriptTab>),
     /// A data viewer: the view's id and the expression shown.
     Data(u64, String),
 }
@@ -80,6 +84,17 @@ impl ScriptTab {
         let rows = (text.h / line_h).floor() as usize;
         let cols = (text.w / cell_w).floor() as usize;
         for ev in events {
+            if keys {
+                match s.sug.input(ev) {
+                    Used::No => {}
+                    Used::Yes => continue,
+                    Used::Accept { start, text } => {
+                        s.ed.complete_word(start, &text);
+                        s.follow_cursor(rows, cols);
+                        continue;
+                    }
+                }
+            }
             match *ev {
                 InputEvent::Scroll { dy } if hover => {
                     let step = (dy.abs().ceil() as usize).max(1) * 3;
@@ -136,7 +151,7 @@ impl ScriptTab {
     }
 
     pub(crate) fn new(ed: Editor) -> ScriptTab {
-        ScriptTab { ed, top: 0, left: 0, dragging: false, page: 20, close_armed: false }
+        ScriptTab { ed, top: 0, left: 0, dragging: false, page: 20, close_armed: false, sug: Suggestions::default() }
     }
 
     /// Gutter width in cells: the line-number digits plus a space.
@@ -191,7 +206,7 @@ impl Gui {
         let blank = matches!(self.source.tabs.get(self.source.active),
             Some(Tab::Script(s)) if s.ed.path.is_none() && !s.ed.dirty && s.ed.text().is_empty());
         if blank && self.source.tabs.len() == 1 { self.source.tabs.clear(); }
-        self.source.tabs.push(Tab::Script(ScriptTab::new(ed)));
+        self.source.tabs.push(Tab::Script(Box::new(ScriptTab::new(ed))));
         self.source.active = self.source.tabs.len() - 1;
         self.show_window(self.source_id);
         // a script just opened is what the user means to type in
@@ -343,6 +358,22 @@ impl Gui {
             None => {}
         }
         for a in actions { self.script_action(a, ctx); }
+        self.script_suggestions();
+    }
+
+    /// The active script's list, when typing asked for it: its words are
+    /// the names written anywhere in the script.
+    pub(crate) fn script_suggestions(&mut self) {
+        let active = self.source.active;
+        let Some(Tab::Script(s)) = self.source.tabs.get_mut(active) else { return };
+        if s.sug.want == crate::suggest_view::Suggest::Nothing { return; }
+        let lines = s.ed.buffer().lines();
+        let at = s.ed.cursor;
+        let state = line_states(lines).get(at.line).copied().unwrap_or_default();
+        let (line, words) = (lines[at.line].clone(), complete::words_in(lines));
+        let mut sug = std::mem::take(&mut s.sug);
+        self.suggest(&mut sug, &line, at.line, at.col, state, &words);
+        if let Some(Tab::Script(s)) = self.source.tabs.get_mut(active) { s.sug = sug; }
     }
 
     pub(crate) fn paint_source(&mut self, content: Rect, frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
@@ -455,5 +486,12 @@ pub(crate) fn paint_script(p: &mut ScriptTab, body: Rect, caret_on: bool, frame:
         let x = text.x + (c.col - p.left) as f32 * cell_w;
         let y = text.y + (c.line - p.top) as f32 * line_h;
         frame.paint_rect(x, y + line_h * 0.1, 2.0, line_h * 0.8, theme.cursor);
+    }
+    // the list follows the word being typed; it goes when the caret leaves it
+    if p.sug.popup.as_ref().is_some_and(|q| q.line != c.line || q.ctx.start > c.col) { p.sug.popup = None; }
+    if let Some(q) = &p.sug.popup {
+        let word_x = text.x + q.ctx.start.saturating_sub(p.left) as f32 * cell_w;
+        let line_y = text.y + q.line.saturating_sub(p.top) as f32 * line_h;
+        p.sug.paint(word_x, line_y, body, frame, renderer, theme);
     }
 }
