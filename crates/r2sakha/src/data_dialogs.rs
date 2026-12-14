@@ -175,7 +175,15 @@ impl Gui {
 
     /// Data ▸ R2 datasets…: ask R2 what it has, so the menu never needs to change.
     pub(crate) fn open_r2_datasets(&mut self) {
-        self.list_dialog = Some(ListDialog::new("R2 datasets", "Examples for learning. Type to narrow the list:", vec![]));
+        let items = self.r2_datasets.iter().map(|(n, d)| (n.clone(), d.clone(), format!("data.builtin:{n}"))).collect();
+        self.list_dialog = Some(ListDialog::new("R2 datasets", "Examples for learning. Type to narrow the list:", items));
+        self.ask_r2_datasets();
+    }
+
+    /// Ask R2 for its example datasets, once a session.
+    pub(crate) fn ask_r2_datasets(&mut self) {
+        if self.r2_datasets_asked { return; }
+        self.r2_datasets_asked = true;
         self.session.send("eval", sakha_engine::json!({ "code": "data()" }), Req::DatasetList);
     }
 
@@ -191,11 +199,14 @@ impl Gui {
 
     pub(crate) fn dataset_size_reply(&mut self, name: &str, title: &str, body: &Value) {
         let dims = sakha_core::profile::reals(&body["value"]);
-        let (Some(d), [rows, cols]) = (self.list_dialog.as_mut().filter(|d| d.title == "R2 datasets"), dims.as_slice()) else { return };
+        let [rows, cols] = dims.as_slice() else { return };
         let (rows, cols) = (*rows as u64, *cols as u64);
-        if dataset_is_short(name, rows) || d.items.iter().any(|i| i.0 == name) { return; }
+        if dataset_is_short(name, rows) || self.r2_datasets.iter().any(|i| i.0 == name) { return; }
         let detail = if title.is_empty() { format!("{rows} rows, {cols} variables") } else { format!("{rows} × {cols}   {title}") };
-        d.items.push((name.to_string(), detail, format!("data.builtin:{name}")));
+        self.r2_datasets.push((name.to_string(), detail.clone()));
+        if let Some(d) = self.list_dialog.as_mut().filter(|d| d.title == "R2 datasets") {
+            d.items.push((name.to_string(), detail, format!("data.builtin:{name}")));
+        }
     }
 
     /// Open the import dialog on a chosen file, guessing how it is laid out.

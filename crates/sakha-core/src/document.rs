@@ -59,6 +59,10 @@ pub struct SavedResult {
     pub numbers: Option<crate::tables::Numbers>,
     /// Left out of the tables by the user.
     pub untabled: bool,
+    /// The options picked, role by role, by variable name, and a typed
+    /// value: what Options opens again. Empty in files from before 0.0.5.
+    pub picks: Vec<Vec<String>>,
+    pub typed: String,
 }
 
 /// A `.sakha` file.
@@ -90,7 +94,7 @@ impl Document {
             "numbers": r.numbers.as_ref().map(|n| json!({
                 "values": n.values.iter().map(|&v| if v.is_finite() { json!(v) } else { Value::Null }).collect::<Vec<_>>(),
                 "names": n.names })),
-            "untabled": r.untabled,
+            "untabled": r.untabled, "picks": r.picks, "typed": r.typed,
         })).collect();
         let steps: Vec<Value> = self.steps.iter().map(|(k, c, code)| json!({ "key": k, "comment": c, "code": code })).collect();
         sakha_engine::pretty_json(&json!({
@@ -122,6 +126,8 @@ impl Document {
                 numbers: r["numbers"].is_object().then(|| crate::tables::Numbers {
                     values: crate::profile::reals(&r["numbers"]), names: strings(&r["numbers"]["names"]) }),
                 untabled: r["untabled"].as_bool().unwrap_or(false),
+                picks: r["picks"].as_array().map(|a| a.iter().map(strings).collect()).unwrap_or_default(),
+                typed: string(&r["typed"]),
             }).collect()).unwrap_or_default(),
             face: string(&v["view"]["face"]),
             current: v["view"]["current"].as_u64().unwrap_or(0) as usize,
@@ -288,6 +294,7 @@ mod tests {
                                         output: "line 1\nline 2\n".into(), svg: Some("<svg/>".into()), ..Default::default() },
                           SavedResult { analysis: "t_two".into(), title: "t".into(), labels: vec!["score".into(), "grp".into()],
                                         numbers_code: Some("c(1, 2)".into()), untabled: true,
+                                        picks: vec![vec!["score".into()], vec!["grp".into()]], typed: "0".into(),
                                         numbers: Some(crate::tables::Numbers { values: vec![1.5, -2.0], names: vec!["a".into(), "".into()] }),
                                         ..Default::default() }],
             face: "results".into(),

@@ -77,13 +77,47 @@ pub(crate) struct SakhaResult {
     pub(crate) numbers: Option<Numbers>,
     /// The user left it out of the tables.
     pub(crate) untabled: bool,
+    /// The variables picked in its options, role by role, and a typed
+    /// value: what Options opens again. Empty for a result from a saved file.
+    pub(crate) picks: Vec<Vec<String>>,
+    pub(crate) typed: String,
+    /// Its options changed while R2 was still running it: run it again,
+    /// with the new code, when that run ends.
+    pub(crate) again: bool,
 }
 
 impl SakhaResult {
     pub(crate) fn new(uid: u64, a: &'static Analysis, b: Built) -> Self {
         SakhaResult { uid, title: b.title, a, code: b.code, statistic: b.statistic, says: "R2 is working…".into(), output: String::new(),
                       svg: None, gen: 0, aspect: 2.0 / 3.0, running: true, labels: b.labels, numbers_code: b.numbers, numbers: None,
-                      untabled: false }
+                      untabled: false, picks: vec![], typed: String::new(), again: false }
+    }
+
+    /// New options: the same result, about to run its new code.
+    pub(crate) fn update(&mut self, b: Built) {
+        self.title = b.title;
+        self.code = b.code;
+        self.statistic = b.statistic;
+        self.labels = b.labels;
+        self.numbers_code = b.numbers;
+        self.numbers = None;
+        self.says = "R2 is working…".into();
+        self.output.clear();
+        self.set_svg(None);
+        self.running = true;
+    }
+
+    /// Its options are not complete: nothing to show until they are.
+    pub(crate) fn waiting(&mut self, needs: &str) {
+        self.code.clear();
+        self.statistic = None;
+        self.numbers_code = None;
+        self.numbers = None;
+        self.says = format!("{needs}, in the options on the left.");
+        self.output.clear();
+        self.set_svg(None);
+        // a run still going is for the old options: its reply is dropped
+        self.again = self.running;
     }
 
     pub(crate) fn set_svg(&mut self, svg: Option<String>) {
@@ -114,6 +148,7 @@ pub(crate) struct Hits {
     to_studio: Option<Rect>,
     rerun: Option<Rect>,
     open_doc: Option<Rect>,
+    examples_area: Option<Rect>,
     recover: Option<Rect>,
     /// Welcome-screen rows, each with the action it runs.
     pub(crate) links: Vec<(Rect, String)>,
@@ -154,6 +189,10 @@ pub(crate) struct Sakha {
     pub(crate) stale: bool,
     pub(crate) dialog: Option<AnalysisDialog>,
     pub(crate) data_uid: Option<u64>,
+    /// R2's example datasets on the welcome screen: the typed filter, and the
+    /// first one shown.
+    pub(crate) examples_filter: String,
+    pub(crate) examples_top: usize,
     /// The welcome screen, to choose or load a dataset.
     pub(crate) choosing: bool,
     pub(crate) hits: Hits,
@@ -165,7 +204,7 @@ impl Default for Sakha {
                 dirty: false, data_changed: false, pending_load: None, gen: 0, jobs: HashMap::new(),
                 script: SessionScript::default(), show_script: false, script_scroll: 0, status: String::new(), results: vec![],
                 report: Report::default(), tables: TablesView::default(), stale: false, dialog: None,
-                data_uid: None, choosing: false, hits: Hits::default() }
+                data_uid: None, choosing: false, examples_filter: String::new(), examples_top: 0, hits: Hits::default() }
     }
 }
 
@@ -335,7 +374,8 @@ impl Gui {
             self.sakha.status = "First open a dataset.".into();
             return;
         }
-        self.sakha.dialog = Some(AnalysisDialog::new(a, &self.sakha.cols, self.sakha.selected));
+        let d = AnalysisDialog::new(a, &self.sakha.cols, self.sakha.selected);
+        self.open_options(d);
     }
 
     pub(crate) fn run_analysis(&mut self, a: &'static Analysis, built: Built) {
@@ -351,10 +391,21 @@ impl Gui {
     }
 
     pub(crate) fn result_output(&mut self, rid: u64, chunk: &str, _err: bool) {
-        if let Some(r) = self.sakha.result_mut(rid) { r.output.push_str(chunk); }
+        // output of a run its options have since replaced is not shown
+        if let Some(r) = self.sakha.result_mut(rid).filter(|r| !r.again) { r.output.push_str(chunk); }
     }
 
     pub(crate) fn result_done(&mut self, rid: u64, body: &Value) {
+        // its options changed while this ran: run the new code, or wait for
+        // the options to be complete
+        if let Some(r) = self.sakha.result_mut(rid).filter(|r| r.again) {
+            r.again = false;
+            r.output.clear();
+            if r.code.is_empty() { r.running = false; return; }
+            let code = r.code.join("\n");
+            self.session.send("eval", json!({ "code": code }), Req::Analysis { rid });
+            return;
+        }
         let plotted = body["plot"].as_str().map(str::to_string);
         if let Some(svg) = &plotted { self.add_plot(svg.clone()); }
         // the same plot again is not sent twice: it is the current one
@@ -475,7 +526,34 @@ impl Gui {
         };
     }
 
+    /// The welcome screen's example list: typing narrows it, Backspace and
+    /// Esc undo that, the wheel scrolls it. The events it used are dropped.
+    fn examples_input<'e>(&mut self, events: &'e [InputEvent]) -> Vec<&'e InputEvent> {
+        let mut rest = vec![];
+        let s = &mut self.sakha;
+        for ev in events {
+            match *ev {
+                InputEvent::Char(ch) if !ch.is_control() => { s.examples_filter.push(ch); s.examples_top = 0; }
+                InputEvent::Key { code: KeyCode::Backspace, pressed: true, .. } => { s.examples_filter.pop(); s.examples_top = 0; }
+                InputEvent::Key { code: KeyCode::Escape, pressed: true, .. } if !s.examples_filter.is_empty() => {
+                    s.examples_filter.clear(); s.examples_top = 0;
+                }
+                InputEvent::Scroll { dy } if s.hits.examples_area.is_some_and(|r| inside(r, self.mouse.0, self.mouse.1)) => {
+                    s.examples_top = if dy > 0.0 { s.examples_top.saturating_sub(3) } else { s.examples_top + 3 };
+                }
+                _ => rest.push(ev),
+            }
+        }
+        rest
+    }
+
     pub(crate) fn sakha_input(&mut self, events: &[InputEvent]) {
+        let welcome = self.sakha.df.is_none() || self.sakha.choosing;
+        let kept: Vec<InputEvent>;
+        let events: &[InputEvent] = if welcome {
+            kept = self.examples_input(events).into_iter().cloned().collect();
+            &kept
+        } else { events };
         if self.sakha.stale && self.sakha.df.is_some() { self.ask_columns(); }
         self.sakha_compute();
         if self.sakha.face == Face::Results { self.report_input(events); }
@@ -626,21 +704,29 @@ impl Gui {
         text(frame, renderer, c.x + 8.0, cy + lh * 0.8, &format!("Code  {code}"), size, theme.console_input, cw, run.x - cw);
 
         // ── Variables list
-        let lw = LIST_W as f32 * cw;
-        frame.paint_rect(body.x, body.y, lw, body.h, mix(bg, fg, 0.03));
-        text(frame, renderer, body.x + 8.0, body.y + lh * 0.8, "Variables", size, dim, cw, body.x + lw);
-        let rows = ((body.h - lh) / lh).floor().max(0.0) as usize;
-        for k in 0..self.sakha.cols.len().min(rows) {
-            let col = &self.sakha.cols[k];
-            let y = body.y + lh * (k + 1) as f32;
-            let r = Rect { x: body.x, y, w: lw, h: lh };
-            let sel = self.sakha.selected == Some(k);
-            if sel { frame.paint_rect(r.x, r.y, r.w, r.h, theme.console_selection_bg); }
-            let mark = match col.kind { Kind::Number => '#', Kind::Category => '*', Kind::Text => '~' };
-            let name: String = col.name.chars().take(LIST_W - 4).collect();
-            text(frame, renderer, body.x + 8.0, y + lh * 0.8, &format!("{mark} {name}"), size,
-                 if sel { theme.console_selection_fg } else { fg }, cw, body.x + lw);
-            self.sakha.hits.list.push((r, k));
+        // ── an analysis's options, in place of the variables, while they are open
+        let options = self.sakha.dialog.is_some();
+        let lw = if options { (crate::sakha_dialog::PANEL_W as f32 * cw).min(body.w * 0.45) } else { LIST_W as f32 * cw };
+        if options {
+            self.sakha.face = Face::Results;
+            self.paint_sakha_dialog(Rect { x: body.x, y: body.y, w: lw, h: body.h }, frame, renderer, theme);
+        }
+        if !options {
+            frame.paint_rect(body.x, body.y, lw, body.h, mix(bg, fg, 0.03));
+            text(frame, renderer, body.x + 8.0, body.y + lh * 0.8, "Variables", size, dim, cw, body.x + lw);
+            let rows = ((body.h - lh) / lh).floor().max(0.0) as usize;
+            for k in 0..self.sakha.cols.len().min(rows) {
+                let col = &self.sakha.cols[k];
+                let y = body.y + lh * (k + 1) as f32;
+                let r = Rect { x: body.x, y, w: lw, h: lh };
+                let sel = self.sakha.selected == Some(k);
+                if sel { frame.paint_rect(r.x, r.y, r.w, r.h, theme.console_selection_bg); }
+                let mark = match col.kind { Kind::Number => '#', Kind::Category => '*', Kind::Text => '~' };
+                let name: String = col.name.chars().take(LIST_W - 4).collect();
+                text(frame, renderer, body.x + 8.0, y + lh * 0.8, &format!("{mark} {name}"), size,
+                     if sel { theme.console_selection_fg } else { fg }, cw, body.x + lw);
+                self.sakha.hits.list.push((r, k));
+            }
         }
 
         // ── the script panel on the right, only while it is on
@@ -676,9 +762,9 @@ impl Gui {
         let (cw, lh) = renderer.cell_metrics(theme.fs());
         let (bg, fg, size) = (theme.window_background, theme.console_output, theme.fs());
         let dim = mix(fg, bg, 0.45);
-        let w = (64.0 * cw).min(c.w - 40.0);
+        let w = (92.0 * cw).min(c.w - 40.0);
         let x = c.x + (c.w - w) / 2.0;
-        let mut y = c.y + c.h * 0.16;
+        let mut y = c.y + c.h * 0.07;
         text(frame, renderer, x, y, "Sakha", size * 1.6, theme.console_banner, cw * 1.6, x + w);
         y += lh * 1.6;
         for line in wrap("Statistics from menus: open your data, choose an analysis, and read the result. No code to write; R2 does the computing, and everything you do is kept as a script.", (w / cw) as usize) {
@@ -732,6 +818,45 @@ impl Gui {
                 self.sakha.hits.links.push((r, format!("doc.open:{p}")));
                 y += r.h + 4.0;
             }
+            y += lh;
+        }
+        self.paint_examples(Rect { x, y, w, h: (c.y + c.h - 12.0 - y).max(0.0) }, frame, renderer, theme);
+    }
+
+    /// R2's example datasets, as jamovi's: one click opens one. Typing
+    /// narrows the list by name or title; the wheel scrolls it.
+    fn paint_examples(&mut self, a: Rect, frame: &mut Frame, renderer: &mut Renderer, theme: &Theme) {
+        self.ask_r2_datasets();
+        let (cw, lh) = renderer.cell_metrics(theme.fs());
+        let (bg, fg, size) = (theme.window_background, theme.console_output, theme.fs());
+        let dim = mix(fg, bg, 0.45);
+        let row_h = lh + 6.0;
+        let filter = self.sakha.examples_filter.to_lowercase();
+        let shown: Vec<&(String, String)> = self.r2_datasets.iter()
+            .filter(|(n, d)| filter.is_empty() || n.to_lowercase().contains(&filter) || d.to_lowercase().contains(&filter)).collect();
+        let head = if self.r2_datasets.is_empty() { "Examples that come with R2: asking R2…".to_string() }
+                   else if filter.is_empty() { format!("Or open one of R2's {} example datasets (type to narrow the list):", self.r2_datasets.len()) }
+                   else { format!("R2's examples with \"{}\": {} of {}   (Esc clears)", self.sakha.examples_filter, shown.len(), self.r2_datasets.len()) };
+        text(frame, renderer, a.x, a.y + lh * 0.8, &head, size, dim, cw, a.x + a.w);
+        let list = Rect { x: a.x, y: a.y + lh * 1.3, w: a.w, h: (a.h - lh * 1.3).max(row_h * 3.0) };
+        let rows = (((list.h - lh) / (row_h + 2.0)).floor() as usize).max(3);
+        let top = self.sakha.examples_top.min(shown.len().saturating_sub(rows));
+        self.sakha.examples_top = top;
+        self.sakha.hits.examples_area = Some(list);
+        // the name in its own column, so the titles line up
+        let name_w = shown.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0).min(18) + 2;
+        for (k, (name, detail)) in shown.iter().enumerate().skip(top).take(rows) {
+            let r = Rect { x: list.x, y: list.y + (k - top) as f32 * (row_h + 2.0), w: list.w, h: row_h };
+            frame.paint_rect(r.x, r.y, r.w, r.h, mix(bg, fg, 0.07));
+            let base = r.y + 3.0 + lh * 0.8;
+            text(frame, renderer, r.x + 6.0, base, name, size, theme.console_input, cw, r.x + 6.0 + (name_w - 1) as f32 * cw);
+            text(frame, renderer, r.x + 6.0 + name_w as f32 * cw, base, detail, size, dim, cw, r.x + r.w - 4.0);
+            self.sakha.hits.links.push((r, format!("data.builtin:{name}")));
+        }
+        if shown.len() > rows {
+            let more = format!("{}–{} of {}; scroll for more", top + 1, (top + rows).min(shown.len()), shown.len());
+            let y = list.y + rows as f32 * (row_h + 2.0) + lh * 0.8;
+            text(frame, renderer, a.x, y, &more, size, dim, cw, a.x + a.w);
         }
     }
 

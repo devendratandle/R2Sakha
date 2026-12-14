@@ -40,7 +40,8 @@ impl Gui {
         self.open_quit_dialog_on_request(ctx.close_requested);
         let app_modal = self.quit_dialog.is_open() || self.settings_dialog.is_open() || self.confirm_dialog.is_open();
         let data_dialog = self.data_dialog_open();
-        let dialog_open = data_dialog || (self.sakha_mode && self.sakha.dialog.is_some());
+        // Sakha's analysis options are a panel beside the results, not a dialog
+        let dialog_open = data_dialog;
         let ui_events: &[InputEvent] = if app_modal || dialog_open { &[] } else { ctx.events };
 
         // ── The menu bar belongs to the face and pane in front.
@@ -80,7 +81,7 @@ impl Gui {
 
         if self.sakha_mode {
             self.sakha_input(below);
-            if dialog_open && !data_dialog { self.sakha_dialog_input(ctx.events); }
+            self.sakha_dialog_input(below);
         } else {
             let divider_owned = self.studio_dividers(below, ctx);
             self.mdi.handle_events(if divider_owned { &[] } else { below }, theme);
@@ -114,7 +115,6 @@ impl Gui {
         self.paint_top_bar(frame, menu_rect, renderer, theme);
         if self.sakha_mode {
             self.paint_sakha(workspace, frame, renderer, theme);
-            self.paint_sakha_dialog(workspace, frame, renderer, theme);
         } else {
             self.paint_windows(below, frame, renderer, theme);
             self.handle_close_buttons();

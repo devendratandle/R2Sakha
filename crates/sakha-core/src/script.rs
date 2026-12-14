@@ -38,6 +38,18 @@ impl SessionScript {
         }
     }
 
+    /// A result's step, after its options changed: the step under `key`, or
+    /// else the one whose code was `old` (a result from a saved file, whose
+    /// step has another key), changes in place; or a new step is added.
+    pub fn replace_step(&mut self, key: &str, old: &str, comment: &str, code: &[String]) {
+        let at = self.steps.iter().position(|(k, _, _)| k == key)
+            .or_else(|| (!old.is_empty()).then(|| self.steps.iter().position(|(_, _, c)| c == old)).flatten());
+        match at {
+            Some(i) => self.steps[i] = (key.to_string(), comment.to_string(), code.join("\n")),
+            None => self.steps.push((key.to_string(), comment.to_string(), code.join("\n"))),
+        }
+    }
+
     /// Record a change to the data, under a key of its own; the key comes
     /// back, to take the step out again if R2 refuses it.
     pub fn record_data(&mut self, comment: &str, code: &[String]) -> String {
@@ -100,6 +112,24 @@ pub fn load_line_from_history(df: &str, history: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_whose_options_change_keeps_one_step_in_its_place() {
+        let mut s = SessionScript::new("d", "2026-12-14", None);
+        let v = |c: &str| vec![c.to_string()];
+        s.record("run:hist", "Histogram", &v("hist(d$x)"));
+        s.replace_step("res:1", "", "lm of y", &v("lm(y ~ a)"));
+        s.record("run:box", "Box plot", &v("boxplot(y ~ g)"));
+        // live changes: the same step, changed
+        s.replace_step("res:1", "lm(y ~ a)", "lm of y", &v("lm(y ~ a + b)"));
+        assert_eq!(s.steps(), 3);
+        // a result opened from a file: its old step is found by its code
+        s.replace_step("res:9", "lm(y ~ a + b)", "lm of y", &v("lm(y ~ b)"));
+        assert_eq!(s.steps(), 3);
+        let t = s.text();
+        assert!(t.contains("lm(y ~ b)") && !t.contains("lm(y ~ a"), "{t}");
+        assert!(t.find("hist(").unwrap() < t.find("lm(y ~ b)").unwrap() && t.find("lm(y ~ b)").unwrap() < t.find("boxplot").unwrap());
+    }
 
     #[test]
     fn records_each_step_once_in_order() {

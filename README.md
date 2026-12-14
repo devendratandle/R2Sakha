@@ -50,7 +50,11 @@ R2's own functions are not offered by name yet: R2 cannot list them
 | Relate | Correlation, Chi-square, Linear regression, Logistic regression |
 | Plot | Histogram, Density curve with 95% CI, Box plot by group, Scatter plot, Bar chart |
 
-Each item opens a dialog that offers only the variables its role can take.
+Each item opens its options in a panel on the left, as in jamovi, offering only
+the variables each role can take. The result updates as you pick, with no Run
+button; Done closes the panel, and a result's **Options** button opens it again
+(the picks are saved in the `.sakha` file). The start page lists R2's example
+datasets with their sizes and titles: type to narrow the list, click to open one.
 Everything done is recorded as a **session script**: read it beside the results,
 export it as `.r2`, or open it in Pro. `Run in Pro` sends the code on
 screen to the Console.

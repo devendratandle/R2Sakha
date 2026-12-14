@@ -112,6 +112,11 @@ struct Gui {
     /// what it does; `None` while asked, or for what is not a function.
     /// Forgotten, as `columns`, whenever the Environment changes.
     signatures: HashMap<String, Option<(Vec<String>, String)>>,
+    /// R2's example data frames: name and "rows × cols   title", in R's
+    /// order, as `data()` and `dim()` gave them. Asked once, for the Sakha
+    /// welcome screen and Data ▸ R2 datasets.
+    pub(crate) r2_datasets: Vec<(String, String)>,
+    r2_datasets_asked: bool,
     /// Code suggestions at the Console prompt.
     console_suggest: suggest_view::Suggestions,
     plots: plots_view::PlotsPane,
@@ -201,6 +206,8 @@ impl Gui {
             env: Default::default(),
             columns: HashMap::new(),
             signatures: HashMap::new(),
+            r2_datasets: vec![],
+            r2_datasets_asked: false,
             console_suggest: Default::default(),
             plots: Default::default(),
             files: Default::default(),

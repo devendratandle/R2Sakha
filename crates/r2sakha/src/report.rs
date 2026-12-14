@@ -30,7 +30,7 @@ const PLOT_W: f32 = 600.0;
 const OUTLINE_W: usize = 28;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Btn { Code, Up, Down, Copy, Save, Gview, Remove }
+enum Btn { Code, Up, Down, Copy, Save, Gview, Remove, Options }
 
 struct Slot {
     panel: GraphPanel,
@@ -252,6 +252,7 @@ impl Gui {
                 if i + 1 < results.len() { btn("↓", false, Btn::Down, &mut right); }
                 if i > 0 { btn("↑", false, Btn::Up, &mut right); }
                 btn("Code", rep.code_shown.contains(&r.uid), Btn::Code, &mut right);
+                if !r.picks.is_empty() { btn("Options", false, Btn::Options, &mut right); }
                 let title = format!("{}. {}{}", i + 1, r.title, if r.running { "  (running…)" } else { "" });
                 text(frame, renderer, head.x + 8.0, head.y + (strip - lh) / 2.0 + lh * 0.8, &title, size, theme.console_banner, cw, right - cw);
             }
@@ -385,6 +386,7 @@ impl Gui {
                                 (Btn::Copy, _) => queued = Some(format!("result.copy:{uid}")),
                                 (Btn::Save, _) => queued = Some(format!("result.save:{uid}")),
                                 (Btn::Gview, _) => queued = Some(format!("result.gview:{uid}")),
+                                (Btn::Options, _) => queued = Some(format!("result.options:{uid}")),
                                 (Btn::Remove, Some(i)) => {
                                     if was == Some(uid) {
                                         s.results.remove(i);
@@ -440,6 +442,10 @@ impl Gui {
             "gview" => {
                 let (title, code) = (r.title.clone(), r.code.clone());
                 self.open_in_gview(&title, &code);
+            }
+            "options" => {
+                let d = crate::sakha_dialog::AnalysisDialog::reopen(r.a, &self.sakha.cols, &r.picks, &r.typed, r.uid);
+                self.open_options(d);
             }
             "save" => {
                 let Some(svg) = svg else { return };

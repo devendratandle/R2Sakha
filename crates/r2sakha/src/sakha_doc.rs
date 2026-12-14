@@ -50,6 +50,7 @@ impl Gui {
                 analysis: r.a.id.to_string(), title: r.title.clone(), code: r.code.clone(), statistic: r.statistic.clone(),
                 says: r.says.clone(), output: r.output.clone(), svg: r.svg.clone(), labels: r.labels.clone(),
                 numbers_code: r.numbers_code.clone(), numbers: r.numbers.clone(), untabled: r.untabled,
+                picks: r.picks.clone(), typed: r.typed.clone(),
             }).collect(),
             face: match s.face { Face::Overview => "overview", Face::Data => "data", Face::Results => "results", Face::Tables => "tables" }.into(),
             current: s.report.focus_index(&s.results),
@@ -161,6 +162,8 @@ impl Gui {
             if let Some(res) = s.result_mut(uid) {
                 res.numbers = r.numbers.clone();
                 res.untabled = r.untabled;
+                res.picks = r.picks.clone();
+                res.typed = r.typed.clone();
                 res.says = r.says.clone();
                 res.output = r.output.clone();
                 res.running = false;

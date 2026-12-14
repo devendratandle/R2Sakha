@@ -163,6 +163,12 @@ impl Analysis {
                 (format!("One-sample t-test: {} against {mu}", shown(0)?), vec![call.clone()], Some(format!("{call}$p.value")))
             }
             "t_two" => {
+                // say so before R2 does, and where to go instead
+                let g = pick(1)?;
+                let k = if g.kind == Kind::Category { g.levels.len() } else { g.num.as_ref().map_or(0, |s| s.distinct) };
+                if k > 2 {
+                    return Err(format!("{} has {k} groups; this test compares exactly 2. One-way ANOVA compares {k}", g.name));
+                }
                 let call = format!("t.test({} ~ {}, data = {df})", n(0)?, n(1)?);
                 (format!("Two-group t-test: {} by {}", shown(0)?, shown(1)?), vec![call.clone()], Some(format!("{call}$p.value")))
             }
@@ -321,6 +327,11 @@ mod tests {
         assert_eq!(find("cor").unwrap().build("d", &c, &[vec![], vec![]], "").unwrap_err(), "Choose: First");
         assert!(find("t_one").unwrap().build("d", &c, &[vec![0], vec![]], "abc").unwrap_err().contains("number"));
         assert!(find("cor").unwrap().build("d", &c, &[vec![0], vec![0]], "").unwrap_err().contains("different"));
+        // three groups: said before R2 is asked, with where to go instead
+        let mut c3 = cols();
+        c3[2].levels.push(("c".into(), 5));
+        let e = find("t_two").unwrap().build("d", &c3, &[vec![0], vec![2]], "").unwrap_err();
+        assert!(e.starts_with("grp has 3 groups") && e.contains("One-way ANOVA"), "{e}");
     }
 
     #[test]
